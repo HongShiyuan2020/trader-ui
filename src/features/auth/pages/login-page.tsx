@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { useLocation, useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { CandlestickChart } from 'lucide-react';
+import { ServerCog } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -16,7 +16,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { env } from '@/config/env';
 import { useLoginMutation } from '@/features/auth/api/auth.api';
-import { LoginInputSchema, type LoginInput } from '@/features/auth/schemas/auth.schema';
+import {
+  LoginInputSchema,
+  parseJwtUserId,
+  type LoginInput,
+} from '@/features/auth/schemas/auth.schema';
 import { useAuthStore } from '@/stores/auth-store';
 
 export function LoginPage() {
@@ -32,8 +36,8 @@ export function LoginPage() {
   } = useForm<LoginInput>({
     resolver: zodResolver(LoginInputSchema),
     defaultValues: {
-      email: 'admin@trader.local',
-      password: 'password123',
+      user: 'admin',
+      password: '',
     },
   });
 
@@ -46,11 +50,15 @@ export function LoginPage() {
   const onSubmit = async (values: LoginInput) => {
     try {
       const response = await loginMutation.mutateAsync(values);
-      setSession(response.token, response.user);
-      toast.success(`欢迎回来，${response.user.name}`);
+      const userId = parseJwtUserId(response.token) ?? 1;
+      setSession(response.token, {
+        id: userId,
+        name: values.user,
+      });
+      toast.success(`欢迎回来，${values.user}`);
       navigate(redirectTo, { replace: true });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '登录失败，请检查账号密码');
+      toast.error(error instanceof Error ? error.message : '登录失败，请检查用户名或密码');
     }
   };
 
@@ -58,25 +66,23 @@ export function LoginPage() {
     <Card className="w-full max-w-md shadow-sm">
       <CardHeader className="space-y-2 text-center">
         <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <CandlestickChart className="size-5" />
+          <ServerCog className="size-5" />
         </div>
         <CardTitle className="text-xl">{env.VITE_APP_NAME}</CardTitle>
-        <CardDescription>登录交易管理后台以监控策略运行与风控指标</CardDescription>
+        <CardDescription>登录控制台以管理服务器、代理节点、套餐、用户与 SSH 密钥</CardDescription>
       </CardHeader>
       <form onSubmit={handleSubmit(onSubmit)}>
         <CardContent className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="email">邮箱</Label>
+            <Label htmlFor="user">用户名</Label>
             <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              placeholder="name@company.com"
-              {...register('email')}
+              id="user"
+              type="text"
+              autoComplete="username"
+              placeholder="admin"
+              {...register('user')}
             />
-            {errors.email ? (
-              <p className="text-xs text-destructive">{errors.email.message}</p>
-            ) : null}
+            {errors.user ? <p className="text-xs text-destructive">{errors.user.message}</p> : null}
           </div>
 
           <div className="space-y-2">
@@ -95,7 +101,7 @@ export function LoginPage() {
 
           {env.VITE_ENABLE_MOCK ? (
             <div className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
-              演示模式已开启，已预填管理员测试账号（可直接点击登录）。
+              当前为前端 Mock 演示模式，任意密码即可登录。
             </div>
           ) : null}
         </CardContent>

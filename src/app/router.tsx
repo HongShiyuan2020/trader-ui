@@ -1,9 +1,9 @@
 import { Suspense } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router';
-import { RouteErrorFallback } from '@/components/errors/error-boundary';
-import { LoadingScreen } from '@/components/feedback/loading-screen';
 import { AdminLayout } from '@/app/layouts/admin-layout';
 import { AuthLayout } from '@/app/layouts/auth-layout';
+import { RouteErrorFallback } from '@/components/errors/error-boundary';
+import { LoadingScreen } from '@/components/feedback/loading-screen';
 import { useAuthStore } from '@/stores/auth-store';
 
 function ProtectedRoute() {
@@ -65,32 +65,45 @@ const router = createBrowserRouter([
             },
           },
           {
-            path: '/strategies',
+            path: '/servers',
             lazy: async () => {
-              const { StrategiesPage } =
-                await import('@/features/strategies/pages/strategies-page');
-              return { Component: StrategiesPage };
+              const { ServersPage } = await import('@/features/servers/pages/servers-page');
+              return { Component: ServersPage };
             },
           },
           {
-            path: '/risk',
+            path: '/nodes',
             lazy: async () => {
-              const { RiskPage } = await import('@/features/system/pages/risk-page');
-              return { Component: RiskPage };
+              const { NodesPage } = await import('@/features/nodes/pages/nodes-page');
+              return { Component: NodesPage };
             },
           },
           {
-            path: '/logs',
+            path: '/plans',
             lazy: async () => {
-              const { LogsPage } = await import('@/features/system/pages/logs-page');
-              return { Component: LogsPage };
+              const { PlansPage } = await import('@/features/plans/pages/plans-page');
+              return { Component: PlansPage };
             },
           },
           {
-            path: '/settings',
+            path: '/users',
             lazy: async () => {
-              const { SettingsPage } = await import('@/features/settings/pages/settings-page');
-              return { Component: SettingsPage };
+              const { UsersPage } = await import('@/features/users/pages/users-page');
+              return { Component: UsersPage };
+            },
+          },
+          {
+            path: '/ssh-keys',
+            lazy: async () => {
+              const { SSHKeysPage } = await import('@/features/ssh-keys/pages/ssh-keys-page');
+              return { Component: SSHKeysPage };
+            },
+          },
+          {
+            path: '/scripts',
+            lazy: async () => {
+              const { ScriptsPage } = await import('@/features/scripts/pages/scripts-page');
+              return { Component: ScriptsPage };
             },
           },
           {

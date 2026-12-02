@@ -1,6 +1,9 @@
-import type { DashboardOverview } from '@/features/dashboard/schemas/dashboard.schema';
-import type { WorkspaceSettings } from '@/features/settings/schemas/settings.schema';
-import type { Strategy, StrategyStatus } from '@/features/strategies/schemas/strategy.schema';
+import type { NodeItem } from '@/features/nodes/schemas/node.schema';
+import type { Plan } from '@/features/plans/schemas/plan.schema';
+import type { ScriptItem, ScriptType } from '@/features/scripts/schemas/script.schema';
+import type { Server, ServerCreatePayload } from '@/features/servers/schemas/server.schema';
+import type { SSHKeyItem } from '@/features/ssh-keys/schemas/ssh-key.schema';
+import type { UserItem } from '@/features/users/schemas/user.schema';
 
 const delay = (ms: number) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
 
@@ -10,240 +13,181 @@ const jsonResponse = (data: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json' },
   });
 
-let mockStrategies: Strategy[] = [
+let mockServers: Server[] = [
   {
-    id: 'str-101',
-    name: 'BTC 现货网格 v2',
-    symbol: 'BTC/USDT',
-    market: 'SPOT',
-    status: 'running',
-    pnlPercent: 14.82,
-    maxAllocation: 120000,
-    updatedAt: '2026-11-30 17:45',
+    id: 1,
+    name: 'Tokyo-Edge-01',
+    ip: '203.0.113.10',
+    domain: 'jp1.example.com',
+    ssh_port: 22,
+    ssh_user: 'root',
+    ssh_password: 'demo-password-1',
   },
   {
-    id: 'str-102',
-    name: 'ETH 资金费率套利',
-    symbol: 'ETH/USDT',
-    market: 'FUTURES',
-    status: 'running',
-    pnlPercent: 8.34,
-    maxAllocation: 250000,
-    updatedAt: '2026-11-30 17:30',
-  },
-  {
-    id: 'str-103',
-    name: 'SOL 趋势突破 Alpha',
-    symbol: 'SOL/USDT',
-    market: 'FUTURES',
-    status: 'paused',
-    pnlPercent: -2.15,
-    maxAllocation: 60000,
-    updatedAt: '2026-11-30 16:12',
-  },
-  {
-    id: 'str-104',
-    name: 'BTC 波动率曲面做市',
-    symbol: 'BTC-261225-C',
-    market: 'OPTIONS',
-    status: 'running',
-    pnlPercent: 19.4,
-    maxAllocation: 300000,
-    updatedAt: '2026-11-30 15:50',
-  },
-  {
-    id: 'str-105',
-    name: 'ARB 跨所搬砖策略',
-    symbol: 'ARB/USDT',
-    market: 'SPOT',
-    status: 'stopped',
-    pnlPercent: 3.12,
-    maxAllocation: 40000,
-    updatedAt: '2026-11-29 22:08',
-  },
-  {
-    id: 'str-106',
-    name: 'BNB 中性对冲组合',
-    symbol: 'BNB/USDT',
-    market: 'FUTURES',
-    status: 'running',
-    pnlPercent: 6.75,
-    maxAllocation: 150000,
-    updatedAt: '2026-11-30 14:20',
-  },
-  {
-    id: 'str-107',
-    name: 'SUI 高频做市 Beta',
-    symbol: 'SUI/USDT',
-    market: 'SPOT',
-    status: 'paused',
-    pnlPercent: 1.08,
-    maxAllocation: 35000,
-    updatedAt: '2026-11-30 11:05',
+    id: 2,
+    name: 'Singapore-Core-02',
+    ip: '198.51.100.24',
+    domain: null,
+    ssh_port: 22,
+    ssh_user: 'ubuntu',
+    ssh_password: 'demo-password-2',
   },
 ];
 
-let mockSettings: WorkspaceSettings = {
-  platformName: 'Trader Admin',
-  maxDailyDrawdownPct: 5,
-  autoHaltOnBreach: true,
-  alertWebhookUrl: '',
-};
+let mockNodes: NodeItem[] = [
+  { id: 1, name: 'JP-Hy2-01', server_id: 1, node_type: 'hysteria2', status: 1 },
+  { id: 2, name: 'SG-Hy2-01', server_id: 2, node_type: 'hysteria2', status: 0 },
+];
 
-const mockOverview = (): DashboardOverview => ({
-  totalPnl: '+$48,920.50',
-  pnlDelta: '+6.4%',
-  activeStrategies: mockStrategies.filter((s) => s.status === 'running').length,
-  totalStrategies: mockStrategies.length,
-  dailyOrders: 1428,
-  ordersDelta: '+12.3%',
-  riskUtilization: '34.2%',
-  recentEvents: [
-    {
-      id: 'evt-1',
-      strategyName: 'BTC 现货网格 v2',
-      symbol: 'BTC/USDT',
-      side: 'BUY',
-      amount: '$12,400',
-      status: 'FILLED',
-      timestamp: '18:04:12',
-    },
-    {
-      id: 'evt-2',
-      strategyName: 'ETH 资金费率套利',
-      symbol: 'ETH/USDT',
-      side: 'SELL',
-      amount: '$28,150',
-      status: 'FILLED',
-      timestamp: '18:01:45',
-    },
-    {
-      id: 'evt-3',
-      strategyName: 'BTC 波动率曲面做市',
-      symbol: 'BTC-261225-C',
-      side: 'BUY',
-      amount: '$9,600',
-      status: 'PENDING',
-      timestamp: '17:58:03',
-    },
-    {
-      id: 'evt-4',
-      strategyName: 'SOL 趋势突破 Alpha',
-      symbol: 'SOL/USDT',
-      side: 'SELL',
-      amount: '$4,200',
-      status: 'REJECTED',
-      timestamp: '17:44:29',
-    },
-  ],
-  services: [
-    { name: '行情聚合网关 (WS)', latencyMs: 11, status: 'healthy' },
-    { name: '统一订单路由 (OMS)', latencyMs: 24, status: 'healthy' },
-    { name: '实时风控引擎 (RMS)', latencyMs: 8, status: 'healthy' },
-  ],
-});
+let mockPlans: Plan[] = [
+  { id: 1, name: 'Standard 100G', total: 100 },
+  { id: 2, name: 'Pro 500G', total: 500 },
+];
+
+let mockUsers: UserItem[] = [
+  { id: 1, name: 'admin' },
+  { id: 2, name: 'operator' },
+];
+
+let mockKeys: SSHKeyItem[] = [
+  {
+    id: 1,
+    pub_key: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockDefaultAdminKeyForLocalDemo trader-admin',
+  },
+];
+
+let mockScripts: ScriptItem[] = [
+  {
+    id: 1,
+    typ: 0,
+    name: 'install-hysteria2',
+    script: '#!/usr/bin/env bash\nset -euo pipefail\nbash <(curl -fsSL https://get.hy2.sh/)\n',
+  },
+];
+
+function paginate<T>(items: T[], page: number, size: number) {
+  const start = (page - 1) * size;
+  return {
+    data: items.slice(start, start + size),
+    total: items.length,
+    page,
+    page_size: size,
+  };
+}
+
+function makeMockJwt(userId: number): string {
+  const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const now = Math.floor(Date.now() / 1000);
+  const payload = btoa(
+    JSON.stringify({ user_id: userId, signed_at: now, expeired_at: now + 7 * 86400 }),
+  );
+  return `${header}.${payload}.mock-sig`;
+}
 
 export async function mockTransport(rawUrl: string, init: RequestInit): Promise<Response | null> {
   const url = new URL(rawUrl, 'http://localhost');
-  const pathname = url.pathname.replace(/^\/api/, '');
+  const pathname = url.pathname;
   const method = (init.method ?? 'GET').toUpperCase();
 
-  await delay(180);
+  await delay(150);
 
-  if (pathname === '/auth/login' && method === 'POST') {
-    const body = init.body ? (JSON.parse(String(init.body)) as { email?: string }) : {};
-    return jsonResponse({
-      token: 'mock-jwt-token-trader-ui',
-      user: {
-        id: 'usr-001',
-        name: '量化管理员',
-        email: body.email ?? 'admin@trader.local',
-        role: 'admin',
-      },
-    });
+  if (pathname === '/health' && method === 'GET') {
+    return new Response('Health OK!', { status: 200, headers: { 'Content-Type': 'text/plain' } });
   }
 
-  if (pathname === '/dashboard/overview' && method === 'GET') {
-    return jsonResponse(mockOverview());
+  if (pathname === '/api/login' && method === 'POST') {
+    const body = init.body ? (JSON.parse(String(init.body)) as { user?: string }) : {};
+    const matched = mockUsers.find((u) => u.name === body.user);
+    return jsonResponse({ token: makeMockJwt(matched?.id ?? 1) });
   }
 
-  if (pathname === '/strategies' && method === 'GET') {
-    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
-    const pageSize = Math.max(1, Number(url.searchParams.get('pageSize') ?? 6));
-    const search = (url.searchParams.get('search') ?? '').trim().toLowerCase();
-    const status = url.searchParams.get('status');
+  const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
+  const size = Math.max(1, Number(url.searchParams.get('size') ?? 10));
 
-    const filtered = mockStrategies.filter((item) => {
-      const matchSearch =
-        !search ||
-        item.name.toLowerCase().includes(search) ||
-        item.symbol.toLowerCase().includes(search);
-      const matchStatus = !status || item.status === status;
-      return matchSearch && matchStatus;
-    });
-
-    const total = filtered.length;
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    const safePage = Math.min(page, totalPages);
-    const start = (safePage - 1) * pageSize;
-
-    return jsonResponse({
-      items: filtered.slice(start, start + pageSize),
-      meta: {
-        page: safePage,
-        pageSize,
-        total,
-        totalPages,
-      },
-    });
+  if (pathname === '/api/server/page' && method === 'GET') {
+    return jsonResponse(paginate(mockServers, page, size));
   }
 
-  if (pathname === '/strategies' && method === 'POST') {
-    const input = JSON.parse(String(init.body)) as Omit<
-      Strategy,
-      'id' | 'status' | 'pnlPercent' | 'updatedAt'
-    >;
-    const created: Strategy = {
-      id: `str-${Date.now().toString().slice(-4)}`,
-      name: input.name,
-      symbol: input.symbol,
-      market: input.market,
-      maxAllocation: input.maxAllocation,
-      status: 'paused',
-      pnlPercent: 0,
-      updatedAt: '刚刚',
+  if (pathname === '/api/server/create' && method === 'POST') {
+    const payload = JSON.parse(String(init.body)) as ServerCreatePayload;
+    const id = (mockServers[0]?.id ?? 0) + 1;
+    mockServers = [{ id, ...payload }, ...mockServers];
+    return jsonResponse({ id }, 201);
+  }
+
+  const serverHealthMatch = pathname.match(/^\/api\/server\/health\/(\d+)$/);
+  if (serverHealthMatch && method === 'GET') {
+    const serverId = Number(serverHealthMatch[1]);
+    return jsonResponse({ server_id: serverId, cost: 18, is_reachable: true });
+  }
+
+  if (pathname === '/api/node/page' && method === 'GET') {
+    return jsonResponse(paginate(mockNodes, page, size));
+  }
+
+  if (pathname === '/api/node/create' && method === 'POST') {
+    const body = JSON.parse(String(init.body)) as {
+      server_id: number;
+      node_name: string;
+      node_type: string;
     };
-    mockStrategies = [created, ...mockStrategies];
-    return jsonResponse(created, 201);
+    const id = (mockNodes[0]?.id ?? 0) + 1;
+    mockNodes = [
+      { id, name: body.node_name, server_id: body.server_id, node_type: body.node_type, status: 0 },
+      ...mockNodes,
+    ];
+    return jsonResponse({ id });
   }
 
-  const strategyMatch = pathname.match(/^\/strategies\/([^/]+)$/);
-  if (strategyMatch) {
-    const id = strategyMatch[1];
-    if (method === 'PATCH') {
-      const body = JSON.parse(String(init.body)) as { status: StrategyStatus };
-      const target = mockStrategies.find((s) => s.id === id);
-      if (!target) {
-        return jsonResponse({ message: '策略不存在', code: 'NOT_FOUND' }, 404);
-      }
-      target.status = body.status;
-      target.updatedAt = '刚刚';
-      return jsonResponse({ ...target });
-    }
-
-    if (method === 'DELETE') {
-      mockStrategies = mockStrategies.filter((s) => s.id !== id);
-      return new Response(null, { status: 204 });
-    }
+  if (pathname === '/api/plan/page' && method === 'GET') {
+    return jsonResponse(paginate(mockPlans, page, size));
   }
 
-  if (pathname === '/settings' && method === 'GET') {
-    return jsonResponse(mockSettings);
+  if (pathname === '/api/plan/create' && method === 'POST') {
+    const body = JSON.parse(String(init.body)) as { name: string; total: number };
+    const id = (mockPlans[0]?.id ?? 0) + 1;
+    mockPlans = [{ id, name: body.name, total: body.total }, ...mockPlans];
+    return jsonResponse({ id });
   }
 
-  if (pathname === '/settings' && method === 'PUT') {
-    mockSettings = JSON.parse(String(init.body)) as WorkspaceSettings;
-    return jsonResponse(mockSettings);
+  if (pathname === '/api/user/page' && method === 'GET') {
+    return jsonResponse(paginate(mockUsers, page, size));
+  }
+
+  if (pathname === '/api/user/create' && method === 'POST') {
+    const body = JSON.parse(String(init.body)) as { name: string };
+    const id = (mockUsers[0]?.id ?? 0) + 1;
+    mockUsers = [{ id, name: body.name }, ...mockUsers];
+    return jsonResponse({ id });
+  }
+
+  if (pathname === '/api/ssh/key/page' && method === 'GET') {
+    return jsonResponse(paginate(mockKeys, page, size));
+  }
+
+  if (pathname === '/api/ssh/key/create' && method === 'POST') {
+    const body = JSON.parse(String(init.body)) as { comment: string };
+    const id = (mockKeys[0]?.id ?? 0) + 1;
+    const pub_key = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKey${id} ${body.comment}`;
+    mockKeys = [{ id, pub_key }, ...mockKeys];
+    return jsonResponse({ id, pub_key });
+  }
+
+  if (pathname === '/api/script/page' && method === 'GET') {
+    return jsonResponse(paginate(mockScripts, page, size));
+  }
+
+  if (pathname === '/api/script/create' && method === 'POST') {
+    const body = JSON.parse(String(init.body)) as {
+      name: string;
+      typ?: ScriptType;
+      type?: ScriptType;
+      script: string;
+    };
+    const id = (mockScripts[0]?.id ?? 0) + 1;
+    const typ: ScriptType = body.typ ?? body.type ?? 0;
+    mockScripts = [{ id, typ, name: body.name, script: body.script }, ...mockScripts];
+    return jsonResponse({ id });
   }
 
   return null;

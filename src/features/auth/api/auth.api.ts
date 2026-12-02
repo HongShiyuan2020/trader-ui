@@ -7,7 +7,7 @@ import {
 } from '@/features/auth/schemas/auth.schema';
 
 export function loginWithPassword(input: LoginInput): Promise<LoginResponse> {
-  return apiClient.post('/auth/login', input, {
+  return apiClient.post('/login', input, {
     schema: LoginResponseSchema,
   });
 }

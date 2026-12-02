@@ -5,7 +5,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface ApiErrorOptions {
   status: number;
-  code?: string;
+  code?: string | number;
   details?: unknown;
   isValidationError?: boolean;
   isTimeout?: boolean;
@@ -25,7 +25,7 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
     this.status = options.status;
-    this.code = options.code ?? 'API_ERROR';
+    this.code = options.code !== undefined ? String(options.code) : 'API_ERROR';
     this.details = options.details;
     this.isValidationError = options.isValidationError ?? false;
     this.isTimeout = options.isTimeout ?? false;
@@ -39,6 +39,7 @@ export interface RequestConfig<TResponse> {
   headers?: HeadersInit;
   signal?: AbortSignal;
   timeoutMs?: number;
+  skipBaseUrl?: boolean;
   schema?: z.ZodType<TResponse>;
 }
 
@@ -69,9 +70,10 @@ class ApiClient {
   private buildUrl(
     path: string,
     params?: Record<string, string | number | boolean | undefined | null>,
+    skipBaseUrl = false,
   ): string {
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-    const rawUrl = `${this.baseUrl}${normalizedPath}`;
+    const rawUrl = skipBaseUrl ? normalizedPath : `${this.baseUrl}${normalizedPath}`;
 
     if (!params) return rawUrl;
 
@@ -90,9 +92,18 @@ class ApiClient {
     path: string,
     config: RequestConfig<TResponse> = {},
   ): Promise<TResponse> {
-    const { method = 'GET', params, body, headers, signal, timeoutMs, schema } = config;
+    const {
+      method = 'GET',
+      params,
+      body,
+      headers,
+      signal,
+      timeoutMs,
+      skipBaseUrl = false,
+      schema,
+    } = config;
 
-    const url = this.buildUrl(path, params);
+    const url = this.buildUrl(path, params, skipBaseUrl);
     const controller = new AbortController();
     const timeout = timeoutMs ?? this.defaultTimeoutMs;
     const timeoutId = globalThis.setTimeout(() => controller.abort(), timeout);
@@ -132,10 +143,6 @@ class ApiClient {
         response = await fetch(url, init);
       }
 
-      if (response.status === 401) {
-        this.onUnauthorized();
-      }
-
       const contentType = response.headers.get('content-type') ?? '';
       const isJson = contentType.includes('application/json');
       const payload =
@@ -149,11 +156,22 @@ class ApiClient {
         const errorMessage =
           typeof payload === 'object' && payload !== null && 'message' in payload
             ? String((payload as { message: unknown }).message)
-            : `请求失败 (${response.status})`;
+            : typeof payload === 'string' && payload
+              ? payload
+              : `请求失败 (${response.status})`;
         const errorCode =
           typeof payload === 'object' && payload !== null && 'code' in payload
             ? String((payload as { code: unknown }).code)
             : `HTTP_${response.status}`;
+
+        // Backend uses 401 both for missing/expired JWT (40101/40102 "Token Expeired!")
+        // and admin-only permission checks (40102 "No Authority!"). Only expire session for auth failures.
+        if (
+          response.status === 401 &&
+          (errorCode === '40101' || errorMessage.toLowerCase().includes('token'))
+        ) {
+          this.onUnauthorized();
+        }
 
         throw new ApiError(errorMessage, {
           status: response.status,

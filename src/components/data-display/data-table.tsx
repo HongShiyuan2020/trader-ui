@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { PaginationMeta } from '@/types/api';
+import type { PageMeta } from '@/types/api';
 
 interface DataTableProps<TData extends RowData> {
   columns: DataTableColumnDef<TData>[];
@@ -23,7 +23,7 @@ interface DataTableProps<TData extends RowData> {
   loading?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
-  pagination?: PaginationMeta;
+  pagination?: PageMeta;
   onPageChange?: (page: number) => void;
 }
 
@@ -32,7 +32,7 @@ export function DataTable<TData extends RowData>({
   data,
   loading = false,
   emptyTitle = '暂无数据',
-  emptyDescription = '当前筛选条件下没有找到匹配记录。',
+  emptyDescription = '当前条件下没有找到任何记录。',
   pagination,
   onPageChange,
 }: DataTableProps<TData>) {
@@ -58,6 +58,10 @@ export function DataTable<TData extends RowData>({
   if (data.length === 0) {
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
   }
+
+  const totalPages = pagination
+    ? Math.max(1, Math.ceil(pagination.total / pagination.page_size))
+    : 1;
 
   return (
     <div className="space-y-4">
@@ -113,8 +117,7 @@ export function DataTable<TData extends RowData>({
         <div className="flex flex-col items-center justify-between gap-2 text-sm text-muted-foreground sm:flex-row">
           <div>
             共 <span className="font-medium text-foreground">{pagination.total}</span> 条记录，第{' '}
-            <span className="font-medium text-foreground">{pagination.page}</span> /{' '}
-            {Math.max(1, pagination.totalPages)} 页
+            <span className="font-medium text-foreground">{pagination.page}</span> / {totalPages} 页
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -129,7 +132,7 @@ export function DataTable<TData extends RowData>({
             <Button
               variant="outline"
               size="sm"
-              disabled={pagination.page >= pagination.totalPages}
+              disabled={pagination.page >= totalPages}
               onClick={() => onPageChange(pagination.page + 1)}
             >
               下一页

@@ -1,9 +1,11 @@
 import {
-  Activity,
+  Cpu,
+  FileCode2,
+  KeyRound,
   LayoutDashboard,
-  Settings,
-  ShieldCheck,
-  TrendingUp,
+  Package,
+  Server,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -11,7 +13,6 @@ export interface NavItem {
   title: string;
   href: string;
   icon: LucideIcon;
-  badge?: string;
 }
 
 export interface NavGroup {
@@ -21,7 +22,7 @@ export interface NavGroup {
 
 export const navigationConfig: NavGroup[] = [
   {
-    label: '核心监控',
+    label: '基础设施',
     items: [
       {
         title: '概览仪表盘',
@@ -29,30 +30,39 @@ export const navigationConfig: NavGroup[] = [
         icon: LayoutDashboard,
       },
       {
-        title: '策略管理',
-        href: '/strategies',
-        icon: TrendingUp,
+        title: '服务器管理',
+        href: '/servers',
+        icon: Server,
       },
       {
-        title: '实时风控',
-        href: '/risk',
-        icon: ShieldCheck,
-        badge: 'Beta',
+        title: '节点管理',
+        href: '/nodes',
+        icon: Cpu,
       },
     ],
   },
   {
-    label: '系统运维',
+    label: '运营与安全',
     items: [
       {
-        title: '执行日志',
-        href: '/logs',
-        icon: Activity,
+        title: '套餐管理',
+        href: '/plans',
+        icon: Package,
       },
       {
-        title: '系统设置',
-        href: '/settings',
-        icon: Settings,
+        title: '用户管理',
+        href: '/users',
+        icon: Users,
+      },
+      {
+        title: 'SSH 密钥',
+        href: '/ssh-keys',
+        icon: KeyRound,
+      },
+      {
+        title: '脚本管理',
+        href: '/scripts',
+        icon: FileCode2,
       },
     ],
   },
@@ -60,8 +70,10 @@ export const navigationConfig: NavGroup[] = [
 
 export const routeTitleMap: Record<string, string> = {
   '/': '概览仪表盘',
-  '/strategies': '策略管理',
-  '/risk': '实时风控',
-  '/logs': '执行日志',
-  '/settings': '系统设置',
+  '/servers': '服务器管理',
+  '/nodes': '节点管理',
+  '/plans': '套餐管理',
+  '/users': '用户管理',
+  '/ssh-keys': 'SSH 密钥',
+  '/scripts': '脚本管理',
 };

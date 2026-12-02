@@ -2,10 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export interface AuthUser {
-  id: string;
+  id: number;
   name: string;
-  email: string;
-  role: 'admin' | 'trader' | 'viewer';
 }
 
 interface AuthState {

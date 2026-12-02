@@ -1,17 +1,8 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useTheme } from 'next-themes';
-import {
-  CandlestickChart,
-  LogOut,
-  Menu,
-  Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Sun,
-} from 'lucide-react';
+import { LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, ServerCog, Sun } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -71,16 +62,7 @@ function SidebarNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?
                   }
                 >
                   <Icon className="size-4 shrink-0" />
-                  {!collapsed ? (
-                    <>
-                      <span className="flex-1 truncate">{item.title}</span>
-                      {item.badge ? (
-                        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                          {item.badge}
-                        </Badge>
-                      ) : null}
-                    </>
-                  ) : null}
+                  {!collapsed ? <span className="flex-1 truncate">{item.title}</span> : null}
                 </NavLink>
               );
 
@@ -133,7 +115,7 @@ export function AdminLayout() {
         >
           <Link to="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <CandlestickChart className="size-4" />
+              <ServerCog className="size-4" />
             </div>
             {!sidebarCollapsed ? <span className="truncate">{env.VITE_APP_NAME}</span> : null}
           </Link>
@@ -147,7 +129,7 @@ export function AdminLayout() {
         <SheetContent side="left" className="w-64 p-0">
           <SheetHeader className="border-b px-4 py-3 text-left">
             <SheetTitle className="flex items-center gap-2 text-base">
-              <CandlestickChart className="size-4" />
+              <ServerCog className="size-4" />
               {env.VITE_APP_NAME}
             </SheetTitle>
           </SheetHeader>
@@ -224,13 +206,21 @@ export function AdminLayout() {
               <DropdownMenuContent align="end" className="w-48">
                 <DropdownMenuLabel className="font-normal">
                   <div className="flex flex-col space-y-1">
-                    <p className="text-sm leading-none font-medium">{user?.name}</p>
-                    <p className="text-xs leading-none text-muted-foreground">{user?.email}</p>
+                    <p className="text-sm leading-none font-medium">{user?.name ?? '管理员'}</p>
+                    <p className="text-xs leading-none text-muted-foreground">
+                      User ID: #{user?.id ?? '-'}
+                    </p>
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                  <Link to="/settings">系统设置</Link>
+                  <Link to="/users">用户管理</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/ssh-keys">SSH 密钥</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/scripts">脚本管理</Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={handleLogout} className="text-destructive">

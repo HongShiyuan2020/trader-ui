@@ -1,8 +1,12 @@
-import { Activity, DollarSign, Layers, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { Activity, Cpu, Package, Radio, Server, Users } from 'lucide-react';
+import { toast } from 'sonner';
 import { PageHeader } from '@/components/data-display/page-header';
 import { StatCard } from '@/components/data-display/stat-card';
 import { LoadingScreen } from '@/components/feedback/loading-screen';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Table,
@@ -12,140 +16,215 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { useDashboardOverviewQuery } from '@/features/dashboard/api/dashboard.api';
+import { useBackendHealthQuery } from '@/features/dashboard/api/health.api';
+import { useNodesQuery } from '@/features/nodes/api/nodes.api';
+import type { NodeStatus } from '@/features/nodes/schemas/node.schema';
+import { usePlansQuery } from '@/features/plans/api/plans.api';
+import { useServersQuery } from '@/features/servers/api/servers.api';
+import { useUsersQuery } from '@/features/users/api/users.api';
+
+const nodeStatusLabel: Record<NodeStatus, string> = {
+  0: '初始化中',
+  1: '已部署',
+  2: '部署失败',
+  3: '运行中',
+  4: '已停止',
+};
 
 export function DashboardPage() {
-  const { data, isLoading, isError, error } = useDashboardOverviewQuery();
+  const [wsStatus, setWsStatus] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
+  const [wsReply, setWsReply] = useState<string | null>(null);
 
-  if (isLoading) {
+  const healthQuery = useBackendHealthQuery();
+  const serversQuery = useServersQuery({ page: 1, size: 5 });
+  const nodesQuery = useNodesQuery({ page: 1, size: 5 });
+  const plansQuery = usePlansQuery({ page: 1, size: 1 });
+  const usersQuery = useUsersQuery({ page: 1, size: 1 });
+
+  const handleTestWs = () => {
+    setWsStatus('testing');
+    setWsReply(null);
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    const timer = globalThis.setTimeout(() => {
+      socket.close();
+      setWsStatus('error');
+      toast.error('WebSocket 连接超时');
+    }, 5000);
+
+    socket.onopen = () => {
+      socket.send('ping');
+    };
+    socket.onmessage = (event) => {
+      globalThis.clearTimeout(timer);
+      setWsStatus('ok');
+      setWsReply(String(event.data));
+      socket.close();
+      toast.success(`WebSocket 响应正常: ${String(event.data)}`);
+    };
+    socket.onerror = () => {
+      globalThis.clearTimeout(timer);
+      setWsStatus('error');
+      toast.error('WebSocket 连接失败');
+    };
+  };
+
+  const isInitialLoading =
+    serversQuery.isLoading && nodesQuery.isLoading && plansQuery.isLoading && usersQuery.isLoading;
+
+  if (isInitialLoading) {
     return <LoadingScreen />;
-  }
-
-  if (isError || !data) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>数据加载失败</CardTitle>
-          <CardDescription>
-            {error instanceof Error ? error.message : '无法获取概览数据，请稍后重试。'}
-          </CardDescription>
-        </CardHeader>
-      </Card>
-    );
   }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="概览仪表盘"
-        description="实时监控策略运行状态、今日成交与系统基础设施健康度。"
+        description="实时汇总服务器、节点部署、订阅套餐与后台服务运行状态。"
+        actions={
+          <Badge variant={healthQuery.isSuccess ? 'outline' : 'destructive'} className="gap-1.5">
+            <Activity className="size-3.5" />
+            {healthQuery.isSuccess
+              ? `API 在线 (${healthQuery.data})`
+              : healthQuery.isLoading
+                ? 'API 检测中...'
+                : 'API 未连接'}
+          </Badge>
+        }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
-          title="累计净收益"
-          value={data.totalPnl}
-          delta={data.pnlDelta}
-          deltaType="positive"
-          icon={DollarSign}
-          description="较昨日"
+          title="服务器总数"
+          value={String(serversQuery.data?.total ?? 0)}
+          icon={Server}
+          description="已托管主机数量"
         />
         <StatCard
-          title="运行中策略"
-          value={`${data.activeStrategies} / ${data.totalStrategies}`}
-          icon={Layers}
-          description="当前在线实例"
+          title="代理节点总数"
+          value={String(nodesQuery.data?.total ?? 0)}
+          icon={Cpu}
+          description="含 hysteria2 部署实例"
         />
         <StatCard
-          title="今日委托笔数"
-          value={data.dailyOrders.toLocaleString()}
-          delta={data.ordersDelta}
-          deltaType="positive"
-          icon={Activity}
-          description="较过去 7 日均值"
+          title="订阅套餐数"
+          value={String(plansQuery.data?.total ?? 0)}
+          icon={Package}
+          description="当前可用套餐规格"
         />
         <StatCard
-          title="风控额度使用率"
-          value={data.riskUtilization}
-          icon={ShieldAlert}
-          description="处于安全阈值内"
+          title="平台用户数"
+          value={String(usersQuery.data?.total ?? 0)}
+          icon={Users}
+          description="已注册控制台账号"
         />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>最近执行记录</CardTitle>
-            <CardDescription>最新策略发出的交易委托与回执状态</CardDescription>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <div>
+              <CardTitle>最近部署节点</CardTitle>
+              <CardDescription>来自 `/api/node/page` 的最新节点记录</CardDescription>
+            </div>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/nodes">查看全部</Link>
+            </Button>
           </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>策略</TableHead>
-                  <TableHead>标的</TableHead>
-                  <TableHead>方向</TableHead>
-                  <TableHead>金额</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead className="text-right">时间</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.recentEvents.map((event) => (
-                  <TableRow key={event.id}>
-                    <TableCell className="font-medium">{event.strategyName}</TableCell>
-                    <TableCell>{event.symbol}</TableCell>
-                    <TableCell>
-                      <Badge variant={event.side === 'BUY' ? 'default' : 'secondary'}>
-                        {event.side}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="tabular-nums">{event.amount}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          event.status === 'FILLED'
-                            ? 'outline'
-                            : event.status === 'REJECTED'
-                              ? 'destructive'
-                              : 'secondary'
-                        }
-                      >
-                        {event.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right text-muted-foreground tabular-nums">
-                      {event.timestamp}
-                    </TableCell>
+            {nodesQuery.data?.data.length ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>ID</TableHead>
+                    <TableHead>节点名称</TableHead>
+                    <TableHead>服务器 ID</TableHead>
+                    <TableHead>协议</TableHead>
+                    <TableHead className="text-right">状态</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {nodesQuery.data.data.map((node) => (
+                    <TableRow key={node.id}>
+                      <TableCell className="font-mono text-xs text-muted-foreground">
+                        #{node.id}
+                      </TableCell>
+                      <TableCell className="font-medium">{node.name}</TableCell>
+                      <TableCell className="font-mono text-xs">Server #{node.server_id}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{node.node_type}</Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Badge variant={node.status === 2 ? 'destructive' : 'secondary'}>
+                          {nodeStatusLabel[node.status]}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <p className="py-6 text-center text-sm text-muted-foreground">暂无节点数据</p>
+            )}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>节点服务状态</CardTitle>
-            <CardDescription>行情网关与撮合通道延迟监控</CardDescription>
+            <CardTitle>快速导航与通道检测</CardTitle>
+            <CardDescription>验证 `/health` 与 `/ws` 实时通道连通性</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {data.services.map((service) => (
-              <div
-                key={service.name}
-                className="flex items-center justify-between rounded-lg border p-3"
-              >
-                <div className="space-y-0.5">
-                  <p className="text-sm font-medium">{service.name}</p>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    延迟 {service.latencyMs} ms
-                  </p>
-                </div>
-                <Badge variant={service.status === 'healthy' ? 'outline' : 'destructive'}>
-                  {service.status === 'healthy' ? '正常' : '波动'}
+            <div className="space-y-2 rounded-lg border p-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  <Radio className="size-4 text-muted-foreground" />
+                  WebSocket (`/ws`)
+                </span>
+                <Badge
+                  variant={
+                    wsStatus === 'ok'
+                      ? 'outline'
+                      : wsStatus === 'error'
+                        ? 'destructive'
+                        : 'secondary'
+                  }
+                >
+                  {wsStatus === 'ok'
+                    ? `已响应: ${wsReply}`
+                    : wsStatus === 'testing'
+                      ? '连接中'
+                      : wsStatus === 'error'
+                        ? '失败'
+                        : '待测试'}
                 </Badge>
               </div>
-            ))}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={wsStatus === 'testing'}
+                onClick={handleTestWs}
+              >
+                发送测试消息
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" size="sm" asChild>
+                <Link to="/servers">服务器管理</Link>
+              </Button>
+              <Button variant="secondary" size="sm" asChild>
+                <Link to="/plans">套餐管理</Link>
+              </Button>
+              <Button variant="secondary" size="sm" asChild>
+                <Link to="/users">用户管理</Link>
+              </Button>
+              <Button variant="secondary" size="sm" asChild>
+                <Link to="/ssh-keys">SSH 密钥</Link>
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>
