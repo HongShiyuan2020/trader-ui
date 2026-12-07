@@ -1,0 +1,155 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - package.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, Package, Tag & Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version from package.json and check tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+
+          VERSION=$(node -p "require('./package.json').version")
+          PKG_NAME=$(node -p "require('./package.json').name.replace(/^@/, '').replace('/', '-')")
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid semver version in package.json: '${VERSION}'"
+            exit 1
+          fi
+
+          TAG="v${VERSION}"
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "pkg_name=${PKG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+          EXISTING_TAG=$(git ls-remote --tags origin "refs/tags/${TAG}")
+          if [[ -n "$EXISTING_TAG" ]]; then
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "::error::Tag ${TAG} already exists. Please bump the version in package.json before triggering a release."
+              exit 1
+            fi
+            echo "::notice::Tag ${TAG} already exists; skipping release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "### Release Skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "Tag \`${TAG}\` (from \`package.json\`) already exists." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup pnpm
+        if: steps.meta.outputs.should_release == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        if: steps.meta.outputs.should_release == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.meta.outputs.should_release == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        if: steps.meta.outputs.should_release == 'true'
+        run: pnpm lint
+
+      - name: Build
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          VITE_APP_NAME: ${{ vars.VITE_APP_NAME || 'Trader Console' }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '/api' }}
+          VITE_ENABLE_MOCK: ${{ vars.VITE_ENABLE_MOCK || 'false' }}
+        run: pnpm build
+
+      - name: Package build artifacts
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          PKG_NAME: ${{ steps.meta.outputs.pkg_name }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          ARCHIVE_BASE="${PKG_NAME}-${TAG}"
+          mkdir -p release-assets
+
+          tar -C dist -czf "release-assets/${ARCHIVE_BASE}.tar.gz" .
+          (cd dist && zip -rq "../release-assets/${ARCHIVE_BASE}.zip" .)
+          (cd release-assets && sha256sum "${ARCHIVE_BASE}.tar.gz" "${ARCHIVE_BASE}.zip" > SHA256SUMS.txt)
+
+          ls -lh release-assets
+
+      - name: Create and push git tag
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git tag -a "${TAG}" -m "Release ${TAG}"
+          git push origin "refs/tags/${TAG}"
+
+      - name: Create GitHub Release
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PKG_NAME: ${{ steps.meta.outputs.pkg_name }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+
+          ARCHIVE_BASE="${PKG_NAME}-${TAG}"
+          GH_ARGS=(
+            "${TAG}"
+            "release-assets/${ARCHIVE_BASE}.tar.gz"
+            "release-assets/${ARCHIVE_BASE}.zip"
+            "release-assets/SHA256SUMS.txt"
+            --title "${TAG}"
+            --verify-tag
+            --generate-notes
+          )
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            GH_ARGS+=(--prerelease)
+          fi
+
+          gh release create "${GH_ARGS[@]}"
+
+          {
+            echo "### Release Published"
+            echo "- **Tag**: \`${TAG}\`"
+            echo "- **Source**: \`package.json\`"
+            echo "- **Assets**: \`${ARCHIVE_BASE}.tar.gz\`, \`${ARCHIVE_BASE}.zip\`, \`SHA256SUMS.txt\`"
+          } >> "$GITHUB_STEP_SUMMARY"
