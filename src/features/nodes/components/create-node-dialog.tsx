@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,7 +23,9 @@ import {
 } from '@/components/ui/select';
 import { useCreateNodeMutation } from '@/features/nodes/api/nodes.api';
 import { CreateNodeSchema, type CreateNodeInput } from '@/features/nodes/schemas/node.schema';
+import { useScriptsQuery } from '@/features/scripts/api/scripts.api';
 import { useServersQuery } from '@/features/servers/api/servers.api';
+import { useSSHKeysQuery } from '@/features/ssh-keys/api/ssh-keys.api';
 
 interface CreateNodeDialogProps {
   open: boolean;
@@ -31,12 +35,16 @@ interface CreateNodeDialogProps {
 export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) {
   const createMutation = useCreateNodeMutation();
   const { data: serversData } = useServersQuery({ page: 1, size: 100 });
+  const { data: scriptsData } = useScriptsQuery({ page: 1, size: 100 });
+  const { data: sshKeysData } = useSSHKeysQuery({ page: 1, size: 100 });
 
   const {
     register,
     control,
     handleSubmit,
     reset,
+    getValues,
+    setValue,
     formState: { errors },
   } = useForm<CreateNodeInput>({
     resolver: zodResolver(CreateNodeSchema),
@@ -44,13 +52,25 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
       server_id: 0,
       node_name: '',
       node_type: 'hysteria2',
+      script_id: 0,
+      key_id: 0,
     },
   });
+
+  useEffect(() => {
+    if (!open) return;
+    if (!getValues('key_id') && sshKeysData?.data.length) {
+      setValue('key_id', sshKeysData.data[0].id);
+    }
+    if (!getValues('script_id') && scriptsData?.data.length) {
+      setValue('script_id', scriptsData.data[0].id);
+    }
+  }, [open, sshKeysData, scriptsData, getValues, setValue]);
 
   const onSubmit = async (values: CreateNodeInput) => {
     try {
       const res = await createMutation.mutateAsync(values);
-      toast.success(`节点已提交部署 (ID: ${res.id})，后台正在通过 SSH 初始化`);
+      toast.success(`节点已提交部署 (ID: ${res.id})，后台正在通过 SSH 执行初始化脚本`);
       reset();
       onOpenChange(false);
     } catch (error) {
@@ -64,7 +84,7 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
         <DialogHeader>
           <DialogTitle>部署代理节点</DialogTitle>
           <DialogDescription>
-            选择目标服务器与协议类型，系统将异步通过 SSH 执行部署脚本。
+            选择目标服务器、SSH 密钥与初始化脚本，系统将异步执行脚本并实时推送部署结果。
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -94,6 +114,80 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
             {errors.server_id ? (
               <p className="text-xs text-destructive">{errors.server_id.message}</p>
             ) : null}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label>SSH 密钥</Label>
+              <Controller
+                name="key_id"
+                control={control}
+                render={({ field }) => (
+                  <Select
+                    value={field.value ? String(field.value) : ''}
+                    onValueChange={(val) => field.onChange(Number(val))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="选择 SSH 密钥" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(sshKeysData?.data ?? []).map((k) => (
+                        <SelectItem key={k.id} value={String(k.id)}>
+                          Key #{k.id} ({k.pub_key.slice(0, 22)}...)
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+              {errors.key_id ? (
+                <p className="text-xs text-destructive">{errors.key_id.message}</p>
+              ) : !sshKeysData?.data.length ? (
+                <p className="text-xs text-muted-foreground">
+                  暂无密钥，请先前往{' '}
+                  <Link to="/ssh-keys" className="underline" onClick={() => onOpenChange(false)}>
+                    SSH 密钥
+                  </Link>{' '}
+                  生成。
+                </p>
+              ) : null}
+            </div>
+
+            <div className="space-y-2">
+              <Label>初始化脚本</Label>
+              <Controller
+                name="script_id"
+                control={control}
+                render={({ field }) => (
+                  <Select
+                    value={field.value ? String(field.value) : ''}
+                    onValueChange={(val) => field.onChange(Number(val))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="选择部署脚本" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(scriptsData?.data ?? []).map((sc) => (
+                        <SelectItem key={sc.id} value={String(sc.id)}>
+                          #{sc.id} {sc.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+              {errors.script_id ? (
+                <p className="text-xs text-destructive">{errors.script_id.message}</p>
+              ) : !scriptsData?.data.length ? (
+                <p className="text-xs text-muted-foreground">
+                  暂无脚本，请先前往{' '}
+                  <Link to="/scripts" className="underline" onClick={() => onOpenChange(false)}>
+                    脚本管理
+                  </Link>{' '}
+                  创建。
+                </p>
+              ) : null}
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -19,20 +20,38 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
-import { useCreateScriptMutation } from '@/features/scripts/api/scripts.api';
+import {
+  useCreateScriptMutation,
+  useUpdateScriptMutation,
+} from '@/features/scripts/api/scripts.api';
+import { ShellCodeEditor } from '@/features/scripts/components/shell-code-editor';
 import {
   CreateScriptSchema,
   type CreateScriptInput,
+  type ScriptItem,
 } from '@/features/scripts/schemas/script.schema';
 
-interface CreateScriptDialogProps {
+interface ScriptFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  editingScript?: ScriptItem | null;
 }
 
-export function CreateScriptDialog({ open, onOpenChange }: CreateScriptDialogProps) {
+const defaultScriptValues: CreateScriptInput = {
+  name: '',
+  typ: 0,
+  script: '#!/usr/bin/env bash\nset -euo pipefail\n\n',
+};
+
+export function ScriptFormDialog({
+  open,
+  onOpenChange,
+  editingScript = null,
+}: ScriptFormDialogProps) {
+  const isEditing = Boolean(editingScript);
   const createMutation = useCreateScriptMutation();
+  const updateMutation = useUpdateScriptMutation();
+  const isPending = createMutation.isPending || updateMutation.isPending;
 
   const {
     register,
@@ -42,35 +61,51 @@ export function CreateScriptDialog({ open, onOpenChange }: CreateScriptDialogPro
     formState: { errors },
   } = useForm<CreateScriptInput>({
     resolver: zodResolver(CreateScriptSchema),
-    defaultValues: {
-      name: '',
-      typ: 0,
-      script: '#!/usr/bin/env bash\nset -euo pipefail\n\n',
-    },
+    defaultValues: defaultScriptValues,
   });
+
+  useEffect(() => {
+    if (!open) return;
+    if (editingScript) {
+      reset({
+        name: editingScript.name,
+        typ: editingScript.typ,
+        script: editingScript.script,
+      });
+    } else {
+      reset(defaultScriptValues);
+    }
+  }, [editingScript, open, reset]);
 
   const onSubmit = async (values: CreateScriptInput) => {
     try {
-      const res = await createMutation.mutateAsync({
+      const normalized = {
         name: values.name.trim(),
         typ: values.typ,
         script: values.script,
-      });
-      toast.success(`脚本创建成功 (ID: ${res.id})`);
-      reset();
+      };
+      if (editingScript) {
+        await updateMutation.mutateAsync({ id: editingScript.id, ...normalized });
+        toast.success(`脚本「${normalized.name}」已更新`);
+      } else {
+        const res = await createMutation.mutateAsync(normalized);
+        toast.success(`脚本创建成功 (ID: ${res.id})`);
+      }
       onOpenChange(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '创建脚本失败');
+      toast.error(error instanceof Error ? error.message : '保存脚本失败');
     }
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>新建运维脚本</DialogTitle>
+          <DialogTitle>{isEditing ? `编辑脚本 #${editingScript?.id}` : '新建运维脚本'}</DialogTitle>
           <DialogDescription>
-            创建用于远程服务器初始化或节点部署的脚本模板（仅主管理员 ID=1 可操作）。
+            {isEditing
+              ? '支持 Shell 语法高亮、代码补全与常用运维片段插入。'
+              : '创建用于远程服务器初始化或节点部署的脚本模板（仅主管理员 ID=1 可操作）。'}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -107,13 +142,18 @@ export function CreateScriptDialog({ open, onOpenChange }: CreateScriptDialogPro
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="script-content">脚本内容</Label>
-            <Textarea
-              id="script-content"
-              rows={8}
-              className="min-h-48 font-mono text-xs leading-relaxed"
-              placeholder="#!/usr/bin/env bash&#10;echo 'Hello Trader'"
-              {...register('script')}
+            <Label>脚本内容</Label>
+            <Controller
+              name="script"
+              control={control}
+              render={({ field }) => (
+                <ShellCodeEditor
+                  value={field.value}
+                  onChange={field.onChange}
+                  height="320px"
+                  expandedHeight="480px"
+                />
+              )}
             />
             {errors.script ? (
               <p className="text-xs text-destructive">{errors.script.message}</p>
@@ -125,12 +165,12 @@ export function CreateScriptDialog({ open, onOpenChange }: CreateScriptDialogPro
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              disabled={createMutation.isPending}
+              disabled={isPending}
             >
               取消
             </Button>
-            <Button type="submit" disabled={createMutation.isPending}>
-              {createMutation.isPending ? '保存中...' : '确认创建'}
+            <Button type="submit" disabled={isPending}>
+              {isPending ? '保存中...' : isEditing ? '保存修改' : '确认创建'}
             </Button>
           </DialogFooter>
         </form>

@@ -1,5 +1,5 @@
 import type { NodeItem } from '@/features/nodes/schemas/node.schema';
-import type { Plan } from '@/features/plans/schemas/plan.schema';
+import type { Plan, PlanPageElm } from '@/features/plans/schemas/plan.schema';
 import type { ScriptItem, ScriptType } from '@/features/scripts/schemas/script.schema';
 import type { Server, ServerCreatePayload } from '@/features/servers/schemas/server.schema';
 import type { SSHKeyItem } from '@/features/ssh-keys/schemas/ssh-key.schema';
@@ -34,15 +34,37 @@ let mockServers: Server[] = [
   },
 ];
 
+let mockScripts: ScriptItem[] = [
+  {
+    id: 1,
+    typ: 0,
+    name: 'install-hysteria2',
+    script: '#!/usr/bin/env bash\nset -euo pipefail\nbash <(curl -fsSL https://get.hy2.sh/)\n',
+  },
+];
+
 let mockNodes: NodeItem[] = [
-  { id: 1, name: 'JP-Hy2-01', server_id: 1, node_type: 'hysteria2', status: 1 },
-  { id: 2, name: 'SG-Hy2-01', server_id: 2, node_type: 'hysteria2', status: 0 },
+  { id: 1, name: 'JP-Hy2-01', server_id: 1, node_type: 'hysteria2', script_id: 1, status: 1 },
+  { id: 2, name: 'SG-Hy2-01', server_id: 2, node_type: 'hysteria2', script_id: 1, status: 0 },
 ];
 
 let mockPlans: Plan[] = [
   { id: 1, name: 'Standard 100G', total: 100 },
   { id: 2, name: 'Pro 500G', total: 500 },
 ];
+
+const mockPlanNodes: Record<number, Array<{ node_id: number; usage: number | null }>> = {
+  1: [{ node_id: 1, usage: 100 }],
+  2: [
+    { node_id: 1, usage: 250 },
+    { node_id: 2, usage: 250 },
+  ],
+};
+
+const mockUserPlans: Record<number, number[]> = {
+  1: [1, 2],
+  2: [1],
+};
 
 let mockUsers: UserItem[] = [
   { id: 1, name: 'admin' },
@@ -53,15 +75,6 @@ let mockKeys: SSHKeyItem[] = [
   {
     id: 1,
     pub_key: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockDefaultAdminKeyForLocalDemo trader-admin',
-  },
-];
-
-let mockScripts: ScriptItem[] = [
-  {
-    id: 1,
-    typ: 0,
-    name: 'install-hysteria2',
-    script: '#!/usr/bin/env bash\nset -euo pipefail\nbash <(curl -fsSL https://get.hy2.sh/)\n',
   },
 ];
 
@@ -79,7 +92,12 @@ function makeMockJwt(userId: number): string {
   const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const now = Math.floor(Date.now() / 1000);
   const payload = btoa(
-    JSON.stringify({ user_id: userId, signed_at: now, expeired_at: now + 7 * 86400 }),
+    JSON.stringify({
+      user_id: userId,
+      signed_at: now,
+      session_id: `mock-session-${userId}`,
+      expeired_at: now + 7 * 86400,
+    }),
   );
   return `${header}.${payload}.mock-sig`;
 }
@@ -130,24 +148,76 @@ export async function mockTransport(rawUrl: string, init: RequestInit): Promise<
       server_id: number;
       node_name: string;
       node_type: string;
+      script_id: number;
     };
     const id = (mockNodes[0]?.id ?? 0) + 1;
     mockNodes = [
-      { id, name: body.node_name, server_id: body.server_id, node_type: body.node_type, status: 0 },
+      {
+        id,
+        name: body.node_name,
+        server_id: body.server_id,
+        node_type: body.node_type,
+        script_id: body.script_id,
+        status: 0,
+      },
       ...mockNodes,
     ];
     return jsonResponse({ id });
   }
 
   if (pathname === '/api/plan/page' && method === 'GET') {
-    return jsonResponse(paginate(mockPlans, page, size));
+    const elms: PlanPageElm[] = mockPlans.map((plan) => ({
+      plan_info: plan,
+      nodes: (mockPlanNodes[plan.id] ?? []).map((binding) => {
+        const node = mockNodes.find((n) => n.id === binding.node_id);
+        return {
+          id: binding.node_id,
+          usage: binding.usage,
+          name: node?.name ?? null,
+          typ: node?.node_type ?? null,
+          status: node?.status ?? null,
+        };
+      }),
+    }));
+    return jsonResponse(paginate(elms, page, size));
   }
 
   if (pathname === '/api/plan/create' && method === 'POST') {
-    const body = JSON.parse(String(init.body)) as { name: string; total: number };
+    const body = JSON.parse(String(init.body)) as {
+      name: string;
+      total: number;
+      nodes: Array<{ id: number; usage: number | null }>;
+    };
     const id = (mockPlans[0]?.id ?? 0) + 1;
     mockPlans = [{ id, name: body.name, total: body.total }, ...mockPlans];
+    mockPlanNodes[id] = body.nodes.map((n) => ({ node_id: n.id, usage: n.usage }));
     return jsonResponse({ id });
+  }
+
+  if (pathname === '/api/plan/subscribe' && method === 'POST') {
+    const body = JSON.parse(String(init.body)) as { uid: number | null; pid: number };
+    const uid = body.uid ?? 1;
+    const list = mockUserPlans[uid] ?? [];
+    if (!list.includes(body.pid)) {
+      mockUserPlans[uid] = [body.pid, ...list];
+    }
+    return jsonResponse({ success: true });
+  }
+
+  if (pathname === '/api/plan/user/page' && method === 'GET') {
+    const uid = Number(url.searchParams.get('uid') ?? 1);
+    const ids = mockUserPlans[uid] ?? [];
+    const plans = mockPlans.filter((p) => ids.includes(p.id));
+    return jsonResponse(paginate(plans, page, size));
+  }
+
+  if (pathname === '/api/plan/node/page' && method === 'GET') {
+    const pid = Number(url.searchParams.get('pid') ?? 0);
+    const bindings = mockPlanNodes[pid] ?? [];
+    const nodes = bindings
+      .map((b) => mockNodes.find((n) => n.id === b.node_id))
+      .filter((n): n is NodeItem => Boolean(n));
+    return jsonResponse(paginate(nodes, page, size));
   }
 
   if (pathname === '/api/user/page' && method === 'GET') {
@@ -188,6 +258,21 @@ export async function mockTransport(rawUrl: string, init: RequestInit): Promise<
     const typ: ScriptType = body.typ ?? body.type ?? 0;
     mockScripts = [{ id, typ, name: body.name, script: body.script }, ...mockScripts];
     return jsonResponse({ id });
+  }
+
+  if (pathname === '/api/script/update' && method === 'POST') {
+    const body = JSON.parse(String(init.body)) as {
+      id: number;
+      name: string;
+      typ?: ScriptType;
+      type?: ScriptType;
+      script: string;
+    };
+    const typ: ScriptType = body.typ ?? body.type ?? 0;
+    mockScripts = mockScripts.map((item) =>
+      item.id === body.id ? { ...item, name: body.name, typ, script: body.script } : item,
+    );
+    return jsonResponse({ id: body.id });
   }
 
   return null;

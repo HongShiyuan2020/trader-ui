@@ -1,7 +1,5 @@
-import { useState } from 'react';
 import { Link } from 'react-router';
 import { Activity, Cpu, Package, Radio, Server, Users } from 'lucide-react';
-import { toast } from 'sonner';
 import { PageHeader } from '@/components/data-display/page-header';
 import { StatCard } from '@/components/data-display/stat-card';
 import { LoadingScreen } from '@/components/feedback/loading-screen';
@@ -18,56 +16,23 @@ import {
 } from '@/components/ui/table';
 import { useBackendHealthQuery } from '@/features/dashboard/api/health.api';
 import { useNodesQuery } from '@/features/nodes/api/nodes.api';
-import type { NodeStatus } from '@/features/nodes/schemas/node.schema';
+import { nodeStatusMeta } from '@/features/nodes/schemas/node.schema';
 import { usePlansQuery } from '@/features/plans/api/plans.api';
 import { useServersQuery } from '@/features/servers/api/servers.api';
 import { useUsersQuery } from '@/features/users/api/users.api';
-
-const nodeStatusLabel: Record<NodeStatus, string> = {
-  0: '初始化中',
-  1: '已部署',
-  2: '部署失败',
-  3: '运行中',
-  4: '已停止',
-};
+import { useWsStore } from '@/hooks/use-realtime-ws';
 
 export function DashboardPage() {
-  const [wsStatus, setWsStatus] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
-  const [wsReply, setWsReply] = useState<string | null>(null);
+  const wsStatus = useWsStore((s) => s.status);
+  const lastEventText = useWsStore((s) => s.lastEventText);
+  const errorLogs = useWsStore((s) => s.errorLogs);
+  const openErrorDialog = useWsStore((s) => s.openErrorDialog);
 
   const healthQuery = useBackendHealthQuery();
   const serversQuery = useServersQuery({ page: 1, size: 5 });
   const nodesQuery = useNodesQuery({ page: 1, size: 5 });
   const plansQuery = usePlansQuery({ page: 1, size: 1 });
   const usersQuery = useUsersQuery({ page: 1, size: 1 });
-
-  const handleTestWs = () => {
-    setWsStatus('testing');
-    setWsReply(null);
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
-    const timer = globalThis.setTimeout(() => {
-      socket.close();
-      setWsStatus('error');
-      toast.error('WebSocket 连接超时');
-    }, 5000);
-
-    socket.onopen = () => {
-      socket.send('ping');
-    };
-    socket.onmessage = (event) => {
-      globalThis.clearTimeout(timer);
-      setWsStatus('ok');
-      setWsReply(String(event.data));
-      socket.close();
-      toast.success(`WebSocket 响应正常: ${String(event.data)}`);
-    };
-    socket.onerror = () => {
-      globalThis.clearTimeout(timer);
-      setWsStatus('error');
-      toast.error('WebSocket 连接失败');
-    };
-  };
 
   const isInitialLoading =
     serversQuery.isLoading && nodesQuery.isLoading && plansQuery.isLoading && usersQuery.isLoading;
@@ -139,28 +104,35 @@ export function DashboardPage() {
                     <TableHead>ID</TableHead>
                     <TableHead>节点名称</TableHead>
                     <TableHead>服务器 ID</TableHead>
+                    <TableHead>脚本 ID</TableHead>
                     <TableHead>协议</TableHead>
                     <TableHead className="text-right">状态</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {nodesQuery.data.data.map((node) => (
-                    <TableRow key={node.id}>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        #{node.id}
-                      </TableCell>
-                      <TableCell className="font-medium">{node.name}</TableCell>
-                      <TableCell className="font-mono text-xs">Server #{node.server_id}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{node.node_type}</Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Badge variant={node.status === 2 ? 'destructive' : 'secondary'}>
-                          {nodeStatusLabel[node.status]}
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {nodesQuery.data.data.map((node) => {
+                    const meta = nodeStatusMeta[node.status];
+                    return (
+                      <TableRow key={node.id}>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          #{node.id}
+                        </TableCell>
+                        <TableCell className="font-medium">{node.name}</TableCell>
+                        <TableCell className="font-mono text-xs">
+                          Server #{node.server_id}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">
+                          Script #{node.script_id}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{node.node_type}</Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Badge variant={meta.variant}>{meta.label}</Badge>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             ) : (
@@ -171,8 +143,8 @@ export function DashboardPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>快速导航与通道检测</CardTitle>
-            <CardDescription>验证 `/health` 与 `/ws` 实时通道连通性</CardDescription>
+            <CardTitle>实时通道与快捷入口</CardTitle>
+            <CardDescription>已通过 `/ws?token=...` 监听服务端异步部署状态推送</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2 rounded-lg border p-3">
@@ -183,32 +155,36 @@ export function DashboardPage() {
                 </span>
                 <Badge
                   variant={
-                    wsStatus === 'ok'
+                    wsStatus === 'connected'
                       ? 'outline'
-                      : wsStatus === 'error'
+                      : wsStatus === 'disconnected'
                         ? 'destructive'
                         : 'secondary'
                   }
                 >
-                  {wsStatus === 'ok'
-                    ? `已响应: ${wsReply}`
-                    : wsStatus === 'testing'
+                  {wsStatus === 'connected'
+                    ? '已连接'
+                    : wsStatus === 'connecting'
                       ? '连接中'
-                      : wsStatus === 'error'
-                        ? '失败'
-                        : '待测试'}
+                      : wsStatus === 'mock'
+                        ? 'Mock 模式'
+                        : '未连接'}
                 </Badge>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full"
-                disabled={wsStatus === 'testing'}
-                onClick={handleTestWs}
-              >
-                发送测试消息
-              </Button>
+              <p className="text-xs text-muted-foreground">
+                {lastEventText ?? '等待节点部署事件（NodeCreateStatus）...'}
+              </p>
+              {errorLogs.length ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="w-full text-destructive"
+                  onClick={() => openErrorDialog(errorLogs[0])}
+                >
+                  查看最近部署错误日志 ({errorLogs.length})
+                </Button>
+              ) : null}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -216,7 +192,13 @@ export function DashboardPage() {
                 <Link to="/servers">服务器管理</Link>
               </Button>
               <Button variant="secondary" size="sm" asChild>
+                <Link to="/nodes">节点管理</Link>
+              </Button>
+              <Button variant="secondary" size="sm" asChild>
                 <Link to="/plans">套餐管理</Link>
+              </Button>
+              <Button variant="secondary" size="sm" asChild>
+                <Link to="/scripts">脚本管理</Link>
               </Button>
               <Button variant="secondary" size="sm" asChild>
                 <Link to="/users">用户管理</Link>

@@ -30,6 +30,10 @@ export const CreateScriptSchema = z.object({
 
 export type CreateScriptInput = z.infer<typeof CreateScriptSchema>;
 
-export const ScriptCreateResponseSchema = z.object({
+export interface ScriptUpdatePayload extends CreateScriptInput {
+  id: number;
+}
+
+export const ScriptMutationResponseSchema = z.object({
   id: z.number().int(),
 });

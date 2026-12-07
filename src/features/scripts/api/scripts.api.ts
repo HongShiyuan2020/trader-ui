@@ -1,9 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import {
-  ScriptCreateResponseSchema,
+  ScriptMutationResponseSchema,
   ScriptPageResponseSchema,
   type CreateScriptInput,
+  type ScriptUpdatePayload,
 } from '@/features/scripts/schemas/script.schema';
 import type { PageQueryParams } from '@/types/api';
 
@@ -33,7 +34,20 @@ export function useCreateScriptMutation() {
   return useMutation({
     mutationFn: (input: CreateScriptInput) =>
       apiClient.post('/script/create', input, {
-        schema: ScriptCreateResponseSchema,
+        schema: ScriptMutationResponseSchema,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: scriptKeys.all });
+    },
+  });
+}
+
+export function useUpdateScriptMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ScriptUpdatePayload) =>
+      apiClient.post('/script/update', payload, {
+        schema: ScriptMutationResponseSchema,
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: scriptKeys.all });

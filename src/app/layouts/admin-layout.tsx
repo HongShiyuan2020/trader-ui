@@ -25,6 +25,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { env } from '@/config/env';
 import { navigationConfig, routeTitleMap } from '@/config/navigation';
+import { NodeDeployErrorDialog } from '@/features/nodes/components/node-deploy-error-dialog';
+import { useRealtimeWs, useWsStore } from '@/hooks/use-realtime-ws';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
 import { useUiStore } from '@/stores/ui-store';
@@ -83,9 +85,12 @@ function SidebarNav({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?
 }
 
 export function AdminLayout() {
+  useRealtimeWs();
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const { sidebarCollapsed, toggleSidebar } = useUiStore();
   const { user, clearSession } = useAuthStore();
+  const wsStatus = useWsStore((s) => s.status);
   const { resolvedTheme, setTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -183,6 +188,32 @@ export function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-2">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div className="hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs text-muted-foreground sm:flex">
+                  <span
+                    className={cn(
+                      'size-2 rounded-full',
+                      wsStatus === 'connected' && 'bg-emerald-500',
+                      wsStatus === 'connecting' && 'animate-pulse bg-amber-500',
+                      wsStatus === 'mock' && 'bg-sky-500',
+                      wsStatus === 'disconnected' && 'bg-muted-foreground/40',
+                    )}
+                  />
+                  <span>
+                    {wsStatus === 'connected'
+                      ? 'WS 实时在线'
+                      : wsStatus === 'connecting'
+                        ? 'WS 连接中'
+                        : wsStatus === 'mock'
+                          ? 'Mock 模式'
+                          : 'WS 未连接'}
+                  </span>
+                </div>
+              </TooltipTrigger>
+              <TooltipContent>服务端 WebSocket 状态推送通道</TooltipContent>
+            </Tooltip>
+
             <Button
               variant="ghost"
               size="icon-sm"
@@ -236,6 +267,8 @@ export function AdminLayout() {
           <Outlet />
         </main>
       </div>
+
+      <NodeDeployErrorDialog />
     </div>
   );
 }

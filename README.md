@@ -9,13 +9,13 @@
 | 模块 | 接口 | 前端页面 |
 | --- | --- | --- |
 | 认证 | `POST /api/login` | `/login` |
-| 健康检查 & WS | `GET /health`、`WS /ws` | `/`（概览仪表盘） |
+| 健康检查 & WS | `GET /health`、`WS /ws?token=...` | `/`（概览仪表盘 & 全局状态同步） |
 | 服务器管理 | `GET /api/server/page`、`POST /api/server/create`、`GET /api/server/health/{server_id}` | `/servers` |
-| 节点管理 | `GET /api/node/page`、`POST /api/node/create` | `/nodes` |
-| 套餐管理 | `GET /api/plan/page`、`POST /api/plan/create` | `/plans` |
-| 用户管理 | `GET /api/user/page`、`POST /api/user/create` | `/users` |
+| 节点管理 | `GET /api/node/page`、`POST /api/node/create`（关联 `script_id` 与 `key_id`） | `/nodes` |
+| 套餐管理 | `GET /api/plan/page`、`POST /api/plan/create`、`POST /api/plan/subscribe`、`GET /api/plan/node/page` | `/plans` |
+| 用户管理 | `GET /api/user/page`、`POST /api/user/create`、`GET /api/plan/user/page` | `/users` |
 | SSH 密钥 | `GET /api/ssh/key/page`、`POST /api/ssh/key/create`（仅 `user_id = 1`） | `/ssh-keys` |
-| 脚本管理 | `GET /api/script/page`、`POST /api/script/create`（仅 `user_id = 1`） | `/scripts` |
+| 脚本管理 | `GET /api/script/page`、`POST /api/script/create`、`POST /api/script/update`（仅 `user_id = 1`） | `/scripts` |
 
 ## 技术栈与设计
 
