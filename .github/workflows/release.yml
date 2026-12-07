@@ -1,12 +1,9 @@
-name: Build
+name: Release
 
 on:
   push:
-    branches:
-      - master
-    paths:
-      - package.json
-  workflow_dispatch:
+    tags:
+      - 'v*'
 
 env:
   APP_NAME: trader-ui
@@ -15,45 +12,10 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.meta.outputs.tag }}
-      prerelease: ${{ steps.meta.outputs.prerelease }}
-      should_release: ${{ steps.meta.outputs.should_release }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Read Version from package.json
-        id: meta
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-
-          VERSION=$(node -p "require('./package.json').version")
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Invalid semver version in package.json: '${VERSION}'"
-            exit 1
-          fi
-
-          TAG="v${VERSION}"
-          [[ "$VERSION" == *-* ]] && PRERELEASE="true" || PRERELEASE="false"
-
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
-
-          EXISTING_TAG=$(git ls-remote --tags origin "refs/tags/${TAG}")
-          if [[ -n "$EXISTING_TAG" ]]; then
-            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-              echo "::error::Tag ${TAG} already exists. Please bump version in package.json first."
-              exit 1
-            fi
-            echo "::notice::Tag ${TAG} already exists; skipping release."
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -72,43 +34,23 @@ jobs:
 
       - name: Build Web Bundle
         env:
-          VITE_APP_NAME: ${{ vars.VITE_APP_NAME || 'Trader Console' }}
+          VITE_APP_NAME: ${{ vars.VITE_APP_NAME || 'Trader' }}
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '/api' }}
           VITE_ENABLE_MOCK: ${{ vars.VITE_ENABLE_MOCK || 'false' }}
         run: pnpm build
 
       - name: Package Web Artifacts
-        env:
-          TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          tar -C dist -czf "artifacts/${APP_NAME}-${TAG}.tar.gz" .
-          (cd dist && zip -rq "../artifacts/${APP_NAME}-${TAG}.zip" .)
-          (cd artifacts && sha256sum "${APP_NAME}-${TAG}.tar.gz" "${APP_NAME}-${TAG}.zip" > SHA256SUMS.txt)
+          tar -C dist -czf "artifacts/${APP_NAME}-${{ github.ref_name }}.tar.gz" .
+          (cd dist && zip -rq "../artifacts/${APP_NAME}-${{ github.ref_name }}.zip" .)
+          (cd artifacts && sha256sum "${APP_NAME}-${{ github.ref_name }}.tar.gz" "${APP_NAME}-${{ github.ref_name }}.zip" > SHA256SUMS.txt)
 
-      - name: Upload Web Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-artifacts
-          path: artifacts/*
-
-  release:
-    needs: [build]
-    if: needs.build.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          merge-multiple: true
-
-      - name: Create Tag and Release
+      - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ needs.build.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          prerelease: ${{ needs.build.outputs.prerelease == 'true' }}
+          tag_name: ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           files: artifacts/*
